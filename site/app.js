@@ -1,6 +1,7 @@
-import { encode, decode, parse, CodecError } from './codec.js';
-import { sanitize } from './sanitize.js';
-import { createEditor } from './editor.js';
+import { encode, decode, parse, CodecError, documentBytes } from './codec.js?v=20261201-2';
+import { sanitize } from './sanitize.js?v=20261201-2';
+import { createEditor } from './editor.js?v=20261201-2';
+import { taskOffsets, latestTaskUpdate } from './tasks.js?v=20261201-2';
 
 const $ = (id) => document.getElementById(id);
 const els = { view: $('view'), edit: $('edit'), doc: $('doc'), unlock: $('unlock'), status: $('status'),
@@ -8,19 +9,66 @@ const els = { view: $('view'), edit: $('edit'), doc: $('doc'), unlock: $('unlock
   editErr: $('edit-err'), btnEdit: $('btn-edit') };
 
 marked.setOptions({ gfm: true, breaks: true });
+marked.use({ extensions: [{
+  name: 'secret',
+  level: 'inline',
+  start(source) { return source.indexOf('||'); },
+  tokenizer(source) {
+    const match = /^\|\|([^|\n]+)\|\|/.exec(source);
+    if (match) return { type: 'secret', raw: match[0], tokens: this.lexer.inlineTokens(match[1]) };
+  },
+  renderer(token) {
+    return '<span class="secret">' + this.parser.parseInline(token.tokens) + '</span>';
+  },
+  childTokens: ['tokens'],
+}] });
 let currentText = '', currentEncrypted = false, currentPass = '';
-let failCount = 0, clipTimer = null;
+let failCount = 0, routeRevision = 0;
+let stopImport, importStarted = false;
+const encryptedTitle = 'mdmark（暗号化）';
+const taskUpdate = latestTaskUpdate(encode, (fragment, hash) => {
+  if (location.hash === hash) history.replaceState(null, '', location.pathname + location.search + '#' + fragment);
+}, (error, hash) => {
+  if (location.hash === hash) els.status.textContent = error instanceof CodecError ? error.message : 'URLを更新できませんでした';
+});
 
 /* ---------- 描画 ---------- */
-function mask(md) { // ||秘密|| -> <span class="secret">（コード内は対象外）
-  return md.split(/(```[\s\S]*?```|`[^`\n]*`)/g).map((p, i) => i % 2 ? p : p.replace(/\|\|([^|\n]+?)\|\|/g, '<span class="secret">$1</span>')).join('');
-}
 function render(md, target, interactive = false) {
-  const html = sanitize(DOMPurify, marked.parse(mask(md)));
+  const tokens = marked.lexer(md);
+  const renderer = new marked.Renderer();
+  const plain = marked.Renderer.prototype;
+  const ids = new Map();
+  let unresolvedTask = false;
+  if (interactive) {
+    const offsets = taskOffsets(marked, md, tokens);
+    const nonce = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+      byte.toString(16).padStart(2, '0')).join('');
+    renderer.checkbox = (token) => {
+      const offset = offsets.get(token);
+      if (offset === undefined) {
+        unresolvedTask = true;
+        return plain.checkbox.call(renderer, token);
+      }
+      const id = 'mdmark-task-' + nonce + '-' + ids.size;
+      ids.set(id, offset);
+      return `<input id="${id}" disabled type="checkbox"${token.checked ? ' checked' : ''}> `;
+    };
+  }
+  const html = marked.parser(tokens, { ...marked.defaults, renderer });
   const tpl = document.createElement('template');
-  tpl.innerHTML = html; // サニタイズ済み
+  tpl.innerHTML = sanitize(DOMPurify, html, ids);
+  tpl.content.querySelectorAll('input[type=checkbox][id]').forEach((cb) => {
+    const offset = ids.get(cb.id);
+    cb.removeAttribute('id');
+    if (offset === undefined) return;
+    cb.disabled = false;
+    cb.addEventListener('change', () => toggleTask(offset, cb.checked));
+  });
   target.replaceChildren(tpl.content);
-  decorate(target, interactive);
+  decorate(target);
+  if (unresolvedTask) {
+    els.status.textContent = 'タスクの位置を確認できないため、閲覧画面での切り替えはできません。編集画面で変更できます。';
+  }
 }
 function mkBtn(label, fn) {
   const b = document.createElement('button'); b.type = 'button'; b.className = 'cp'; b.textContent = label;
@@ -29,23 +77,13 @@ function mkBtn(label, fn) {
 async function copy(text, btn, label = 'コピー') {
   try { await navigator.clipboard.writeText(text); btn.textContent = '✓'; } catch { btn.textContent = '失敗'; }
   setTimeout(() => (btn.textContent = label), 1200);
-  clearTimeout(clipTimer);
-  clipTimer = setTimeout(() => navigator.clipboard.writeText(' ').catch(() => {}), 30000);
 }
-function toggleTask(idx, on) {
-  let n = 0, fence = false;
-  currentText = currentText.split('\n').map((l) => {
-    if (/^\s*(```|~~~)/.test(l)) fence = !fence;
-    if (!fence && /^\s*[-*+]\s\[[ xX]\]/.test(l) && n++ === idx) return l.replace(/\[[ xX]\]/, on ? '[x]' : '[ ]');
-    return l;
-  }).join('\n');
-  encode(currentText, currentEncrypted ? currentPass : '').then((f) => history.replaceState(null, '', location.pathname + '#' + f));
+function toggleTask(offset, on) {
+  currentText = currentText.slice(0, offset) + (on ? 'x' : ' ') + currentText.slice(offset + 1);
+  els.status.textContent = '';
+  taskUpdate.schedule(currentText, currentEncrypted ? currentPass : '', location.hash);
 }
-function decorate(root, interactive) {
-  root.querySelectorAll('input[type=checkbox]').forEach((cb, i) => {
-    if (!interactive) return;
-    cb.disabled = false; cb.addEventListener('change', () => toggleTask(i, cb.checked));
-  });
+function decorate(root) {
   root.querySelectorAll('pre').forEach((pre) => {
     const w = document.createElement('div'); w.className = 'wrap-pre';
     pre.replaceWith(w); w.append(pre, mkBtn('コピー', (b) => copy(pre.innerText.replace(/\n$/, ''), b)));
@@ -68,7 +106,7 @@ function toCsv(t) {
 }
 
 /* ---------- モード切替 ---------- */
-function showView() { els.view.hidden = false; els.edit.hidden = true; els.btnEdit.hidden = false; }
+function showView() { els.view.hidden = false; els.edit.hidden = true; els.btnEdit.hidden = true; }
 function showEdit(text = '') {
   els.view.hidden = true; els.edit.hidden = false; els.btnEdit.hidden = true;
   els.src.value = text; els.enc.checked = currentEncrypted; syncEnc(); pv();
@@ -79,33 +117,95 @@ function syncEnc() {
 }
 function pv() { render(els.src.value, els.preview); }
 
+function resetDocument() {
+  const revision = ++routeRevision;
+  taskUpdate.cancel();
+  stopImport?.();
+  currentText = ''; currentEncrypted = false; currentPass = ''; failCount = 0;
+  els.doc.replaceChildren();
+  els.preview.replaceChildren();
+  els.src.value = els.pass.value = els.pass2.value = $('unlock-pass').value = '';
+  els.status.textContent = els.editErr.textContent = els.len.textContent = $('unlock-err').textContent = '';
+  els.len.classList.remove('warn');
+  els.unlock.hidden = true;
+  document.title = 'mdmark';
+  return revision;
+}
+
 async function route() {
-  els.status.textContent = '';
+  const revision = resetDocument();
+  if (location.hash === '#import') {
+    showEdit();
+    startImport();
+    return;
+  }
   let p;
   try { p = parse(location.hash); } catch (e) { showView(); els.unlock.hidden = true; els.doc.textContent = e.message; return; }
-  if (p.empty) { currentEncrypted = false; currentPass = ''; showEdit(''); return; }
+  if (p.empty) { showEdit(); return; }
   showView();
-  if (p.encrypted) { els.unlock.hidden = false; els.doc.replaceChildren(); $('unlock-pass').focus(); return; }
+  if (p.encrypted) { document.title = encryptedTitle; els.unlock.hidden = false; $('unlock-pass').focus(); return; }
   els.unlock.hidden = true;
-  try { currentText = await decode(location.hash); currentEncrypted = false; render(currentText, els.doc, true); document.title = titleOf(currentText); }
-  catch (e) { els.doc.textContent = e.message; }
+  const hash = location.hash;
+  try {
+    const text = await decode(hash);
+    if (revision !== routeRevision || hash !== location.hash) return;
+    currentText = text;
+    render(text, els.doc, true);
+    document.title = titleOf(text);
+    els.btnEdit.hidden = false;
+  } catch (e) {
+    if (revision === routeRevision && hash === location.hash) els.doc.textContent = e.message;
+  }
 }
 function titleOf(md) { const m = /^\s*#+\s+(.+)$/m.exec(md); return (m ? m[1] : 'mdmark').slice(0, 60); }
 
 /* ---------- イベント ---------- */
 $('unlock-form').addEventListener('submit', async (ev) => {
   ev.preventDefault();
+  if (els.unlock.hidden || els.view.hidden) return;
   const pass = $('unlock-pass').value, err = $('unlock-err'); err.textContent = '';
+  const revision = ++routeRevision, hash = location.hash;
   if (failCount) await new Promise((r) => setTimeout(r, Math.min(failCount, 6) * 700));
+  if (revision !== routeRevision || hash !== location.hash) return;
   try {
-    currentText = await decode(location.hash, pass); currentPass = pass; currentEncrypted = true; failCount = 0;
-    $('unlock-pass').value = ''; els.unlock.hidden = true; render(currentText, els.doc, true); document.title = titleOf(currentText);
-  } catch (e) { failCount++; err.textContent = e instanceof CodecError ? e.message : '復号に失敗しました'; }
+    const text = await decode(hash, pass);
+    if (revision !== routeRevision || hash !== location.hash) return;
+    currentText = text; currentPass = pass; currentEncrypted = true; failCount = 0;
+    render(text, els.doc, true);
+    $('unlock-pass').value = ''; els.unlock.hidden = true; els.btnEdit.hidden = false;
+  } catch (e) {
+    if (revision !== routeRevision || hash !== location.hash) return;
+    failCount++; err.textContent = e instanceof CodecError ? e.message : '復号に失敗しました';
+  }
 });
-els.btnEdit.addEventListener('click', () => showEdit(currentText));
-$('btn-new').addEventListener('click', () => { currentText = ''; currentEncrypted = false; currentPass = ''; history.replaceState(null, '', location.pathname); document.title = 'mdmark'; showEdit(''); });
+els.btnEdit.addEventListener('click', () => {
+  if (els.btnEdit.hidden) return;
+  taskUpdate.cancel();
+  showEdit(currentText);
+});
+$('btn-new').addEventListener('click', () => {
+  history.replaceState(null, '', location.pathname + location.search);
+  route();
+});
 els.src.addEventListener('input', pv);
-const ed = createEditor(els.src, pv);
+// Find the selection in a Marked table cell before choosing the mask delimiters.
+function isTableCell(text, start, end) {
+  if (text.slice(start, end).includes('\n')) return false;
+  const marker = 'mdmarkcell' + crypto.getRandomValues(new Uint32Array(2)).join('x');
+  const first = marker + 'start';
+  const last = marker + 'end';
+  const probe = text.slice(0, start) + first + text.slice(start, end) + last + text.slice(end);
+  let found = false;
+  marked.walkTokens(marked.lexer(probe), (token) => {
+    if (token.type === 'table') {
+      found ||= [token.header, ...token.rows].some((row) =>
+        row.some((cell) => cell.text.includes(first) && cell.text.includes(last)));
+    }
+  });
+  return found;
+}
+
+const ed = createEditor(els.src, pv, isTableCell);
 $('toolbar').addEventListener('mousedown', (e) => { if (e.target.closest('button')) e.preventDefault(); }); // 選択範囲を保持
 $('toolbar').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-act]'); if (!b) return;
@@ -115,26 +215,70 @@ $('toolbar').addEventListener('click', (e) => {
 });
 els.enc.addEventListener('change', syncEnc);
 $('btn-gen').addEventListener('click', generate);
-$('btn-copy-url').addEventListener('click', async (ev) => { if (await generate()) copy(location.href, ev.currentTarget, 'URLコピー'); });
+$('btn-copy-url').addEventListener('click', async (ev) => { const button = ev.currentTarget; if (await generate()) copy(location.href, button, 'URLコピー'); });
 async function generate() {
+  if (els.edit.hidden) return false;
+  if (stopImport) {
+    stopImport();
+    els.status.textContent = '';
+  }
   els.editErr.textContent = '';
   const useEnc = els.enc.checked;
   if (useEnc && (!els.pass.value || els.pass.value !== els.pass2.value)) { els.editErr.textContent = 'パスフレーズが空、または確認と一致しません'; return false; }
-  const frag = await encode(els.src.value, useEnc ? els.pass.value : '');
-  history.replaceState(null, '', location.pathname + '#' + frag);
-  currentText = els.src.value; currentEncrypted = useEnc; currentPass = useEnc ? els.pass.value : '';
+  const revision = ++routeRevision, hash = location.hash;
+  taskUpdate.cancel();
+  const text = els.src.value, pass = useEnc ? els.pass.value : '';
+  try {
+    const frag = await encode(text, pass);
+    if (revision !== routeRevision || hash !== location.hash) return false;
+    history.replaceState(null, '', location.pathname + location.search + '#' + frag);
+  } catch (error) {
+    if (revision === routeRevision && hash === location.hash) {
+      els.editErr.textContent = error instanceof CodecError ? error.message : 'URLを生成できませんでした';
+    }
+    return false;
+  }
+  currentText = text; currentEncrypted = useEnc; currentPass = pass;
   const n = location.href.length;
   els.len.textContent = `URL ${n.toLocaleString()} 文字` + (n > 4000 ? '（長め：同期や共有で切れる恐れ）' : '');
   els.len.classList.toggle('warn', n > 4000);
-  document.title = titleOf(currentText);
+  document.title = useEnc ? encryptedTitle : titleOf(text);
   return true;
 }
 
-/* ブックマークレット連携: #import で開かれたとき postMessage で本文を受け取る（エディタの入力欄にのみ反映） */
-window.addEventListener('message', (ev) => {
-  if (location.hash !== '#import' || !ev.data || ev.data.type !== 'mdmark-import' || typeof ev.data.text !== 'string') return;
-  showEdit(ev.data.text);
-});
-window.addEventListener('hashchange', () => { if (location.hash !== '#import') route(); });
-if (location.hash === '#import') { showEdit(''); els.status.textContent = '取り込み待機中…'; if (window.opener) window.opener.postMessage({ type: 'mdmark-ready' }, '*'); }
-else route();
+/* ブックマークレットは外部サイトから開くため、送信元を表示して取り込みを確認する。 */
+function startImport() {
+  const opener = window.opener;
+  if (!opener || importStarted) {
+    els.status.textContent = opener ? '取り込みを開始するにはブックマークレットを実行してください' : '取り込み元のウィンドウが見つかりません';
+    return;
+  }
+  importStarted = true;
+  els.status.textContent = '取り込み待機中…';
+  function receive(ev) {
+    if (location.hash !== '#import' || ev.source !== opener || !/^https?:\/\//.test(ev.origin) ||
+        ev.data?.type !== 'mdmark-import' || typeof ev.data.text !== 'string') return;
+    stopImport();
+    history.replaceState(null, '', location.pathname + location.search);
+    try {
+      documentBytes(ev.data.text);
+    } catch (error) {
+      els.status.textContent = error.message;
+      return;
+    }
+    if (window.confirm(`${ev.origin} から Markdown を取り込みますか？`)) {
+      showEdit(ev.data.text);
+      els.status.textContent = '外部ページから取り込みました。内容を確認してください';
+    } else {
+      els.status.textContent = '取り込みをキャンセルしました';
+    }
+  }
+  stopImport = () => {
+    window.removeEventListener('message', receive);
+    stopImport = undefined;
+  };
+  window.addEventListener('message', receive);
+  opener.postMessage({ type: 'mdmark-ready' }, '*');
+}
+window.addEventListener('hashchange', route);
+route();

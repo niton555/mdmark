@@ -2,12 +2,12 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>mdmark</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=20261201-2">
 </head>
 <body>
 <header>
@@ -49,6 +49,7 @@
     <span class="tbl-ctl"><input id="t-cols" type="number" min="1" max="12" value="3" aria-label="列数"> × <input id="t-rows" type="number" min="1" max="50" value="2" aria-label="行数">
     <button type="button" data-act="table" id="btn-table" title="表を挿入。範囲選択中のTSV/CSV/Excel貼り付けは表に変換">表</button></span>
   </div>
+  <p>秘密マスクは表示を隠す機能です。内容を保護するには暗号化を使ってください。表のセル内では <code>\|\|秘密\|\|</code> と書きます。</p>
   <div class="panes">
     <textarea id="src" spellcheck="false" placeholder="Markdownを書く。||秘密|| でマスク表示"></textarea>
     <article id="preview" class="md"></article>
@@ -63,8 +64,8 @@
   </div>
   <p id="edit-err" class="err"></p>
 </main>
-<script src="vendor/marked.min.js"></script>
-<script src="vendor/purify.min.js"></script>
-<script type="module" src="app.js"></script>
+<script src="vendor/marked.min.js?v=20261201-2"></script>
+<script src="vendor/purify.min.js?v=20261201-2"></script>
+<script type="module" src="app.js?v=20261201-2"></script>
 </body>
 </html>

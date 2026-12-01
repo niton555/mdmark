@@ -6,7 +6,8 @@ export const PURIFY_CONFIG = {
   ALLOWED_URI_REGEXP: /^(?:https?:|mailto:|tel:|#|data:image\/(?:png|jpe?g|gif|webp);base64,)/i,
 };
 const hooked = new WeakSet();
-export function sanitize(DOMPurify, html) {
+const taskIds = new WeakMap();
+export function sanitize(DOMPurify, html, generatedIds) {
   if (!hooked.has(DOMPurify)) { // input は type=checkbox（タスクリスト）のみ許可
     hooked.add(DOMPurify);
     DOMPurify.addHook('uponSanitizeAttribute', (node, data) => {
@@ -16,10 +17,17 @@ export function sanitize(DOMPurify, html) {
       if (node.tagName !== 'INPUT') return;
       if (node.getAttribute('type') !== 'checkbox') { node.remove(); return; }
       const checked = node.hasAttribute('checked');
+      const id = node.getAttribute('id');
       for (const a of [...node.attributes]) node.removeAttribute(a.name);
       node.setAttribute('type', 'checkbox'); node.setAttribute('disabled', '');
       if (checked) node.setAttribute('checked', '');
+      if (taskIds.get(DOMPurify)?.has(id)) node.setAttribute('id', id);
     });
   }
-  return DOMPurify.sanitize(html, PURIFY_CONFIG);
+  taskIds.set(DOMPurify, generatedIds);
+  try {
+    return DOMPurify.sanitize(html, PURIFY_CONFIG);
+  } finally {
+    taskIds.delete(DOMPurify);
+  }
 }

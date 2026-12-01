@@ -1,6 +1,6 @@
 // ページ内で実行される関数（toString で文字列化するため自己完結させる）
-function bm(BASE) {
-  const ORIGIN = BASE.replace(/\/$/, '');
+function bm(baseUrl) {
+  const target = new URL('#import', baseUrl);
   const sel = getSelection();
   if (!sel || sel.isCollapsed) { alert('文字列を選択してから実行してください'); return; }
   const box = document.createElement('div');
@@ -32,12 +32,13 @@ function bm(BASE) {
       default: return k;
     }
   }
-  const md = walk(box).replace(/\n{3,}/g, '\n\n').trim() + '\n\n— ' + document.title + '\n' + location.href + '\n';
-  const w = window.open(ORIGIN + '/#import', '_blank');
+  const sourceUrl = /^https?:$/.test(location.protocol) ? location.origin + location.pathname : '';
+  const md = walk(box).replace(/\n{3,}/g, '\n\n').trim() + '\n\n— ' + document.title + '\n' + sourceUrl + '\n';
+  const w = window.open(target.href, '_blank');
   if (!w) { alert('ポップアップがブロックされました'); return; }
-  const onMsg = (e) => { if (e.source === w && e.data && e.data.type === 'mdmark-ready') { w.postMessage({ type: 'mdmark-import', text: md }, new URL(BASE).origin); removeEventListener('message', onMsg); } };
+  const onMsg = (e) => { if (e.source === w && e.origin === target.origin && e.data && e.data.type === 'mdmark-ready') { w.postMessage({ type: 'mdmark-import', text: md }, target.origin); removeEventListener('message', onMsg); } };
   addEventListener('message', onMsg);
 }
-const code = 'javascript:(' + bm.toString().replace(/\s*\n\s*/g, ' ') + ')(' + JSON.stringify(location.origin + location.pathname.replace(/[^/]*$/, '')) + ');void 0';
+const code = 'javascript:(' + bm.toString().replace(/\s*\n\s*/g, ' ') + ')(' + JSON.stringify(new URL('./', location.href).href) + ');void 0';
 document.getElementById('bm').href = code;
 document.getElementById('code').value = code;

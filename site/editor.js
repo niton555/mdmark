@@ -39,7 +39,7 @@ export function emptyTable(cols, rows) {
   return build([head, ...Array.from({ length: rows }, () => Array(cols).fill(''))]);
 }
 
-export function createEditor(ta, onChange) {
+export function createEditor(ta, onChange, isTableCell = () => false) {
   function replace(start, end, text, selStart = start + text.length, selEnd = selStart) {
     ta.focus(); ta.setSelectionRange(start, end);
     if (!document.execCommand || !document.execCommand('insertText', false, text)) { ta.setRangeText(text, start, end, 'end'); }
@@ -64,11 +64,15 @@ export function createEditor(ta, onChange) {
   const toggle = (re, mk) => (lines) => lines.every((l) => re.test(l)) ? lines.map((l) => l.replace(re, '')) : lines.map((l, i) => mk(l.replace(re, ''), i));
   const actions = {
     bold: () => wrap('**'), italic: () => wrap('*'), strike: () => wrap('~~'), code: () => wrap('`', '`', 'code'),
-    secret: () => wrap('||', '||', '秘密'),
+    secret: () => {
+      const { s, e, v } = sel();
+      const delimiter = isTableCell(v, s, e) ? '\\|\\|' : '||';
+      wrap(delimiter, delimiter, '秘密');
+    },
     h: (lv) => prefix((ls) => ls.map((l) => { const m = /^(#{1,6})\s+/.exec(l); const base = l.replace(/^#{1,6}\s+/, ''); return m && m[1].length === lv ? base : '#'.repeat(lv) + ' ' + base; })),
-    ul: () => prefix(toggle(/^\s*[-*]\s+(?!\[[ x]\])/, (l) => '- ' + l)),
+    ul: () => prefix(toggle(/^\s*[-*](?![ \t]+\[[ xX]\])[ \t]+/, (l) => '- ' + l)),
     ol: () => prefix(toggle(/^\s*\d+\.\s+/, (l, i) => `${i + 1}. ${l}`)),
-    task: () => prefix(toggle(/^\s*-\s\[[ x]\]\s+/, (l) => '- [ ] ' + l)),
+    task: () => prefix(toggle(/^\s*-\s\[[ xX]\]\s+/, (l) => '- [ ] ' + l)),
     quote: () => prefix(toggle(/^>\s?/, (l) => '> ' + l)),
     hr: () => { const { s, e, v } = sel(); const pre = s > 0 && v[s - 1] !== '\n' ? '\n\n' : ''; replace(s, e, pre + '---\n\n'); },
     codeblock: () => { const { s, e, v } = sel(); const t = v.slice(s, e) || 'コード'; const pre = s > 0 && v[s - 1] !== '\n' ? '\n' : ''; const txt = pre + '```\n' + t + '\n```\n'; replace(s, e, txt, s + pre.length + 4, s + pre.length + 4 + t.length); },
@@ -87,7 +91,7 @@ export function createEditor(ta, onChange) {
     }
     if (ev.key === 'Enter' && !ev.shiftKey && !mod && !ev.isComposing && ta.selectionStart === ta.selectionEnd) { // リスト継続
       const { s, v } = sel(); const a = v.lastIndexOf('\n', s - 1) + 1; const line = v.slice(a, s);
-      const m = /^(\s*)(?:([-*])|(\d+)\.)\s(\[[ x]\]\s)?(.*)$/.exec(line);
+      const m = /^(\s*)(?:([-*])|(\d+)\.)\s(\[[ xX]\]\s)?(.*)$/.exec(line);
       if (m) {
         ev.preventDefault();
         if (m[5] === '' ) return replace(a, s, ''); // 空項目でリスト終了
