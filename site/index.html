@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>mdmark</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <strong>mdmark</strong>
+  <span id="status" role="status"></span>
+  <span class="spacer"></span>
+  <button id="btn-edit" type="button" hidden>編集</button>
+  <button id="btn-new" type="button">新規</button>
+  <a class="linkbtn" href="bookmarklet.html">ブックマークレット</a>
+</header>
+
+<main id="view" hidden>
+  <section id="unlock" hidden>
+    <p>この内容は暗号化されています。</p>
+    <form id="unlock-form"><input id="unlock-pass" type="password" autocomplete="off" placeholder="パスフレーズ" required>
+    <button type="submit">開く</button></form>
+    <p id="unlock-err" class="err"></p>
+  </section>
+  <article id="doc" class="md"></article>
+</main>
+
+<main id="edit" hidden>
+  <div class="toolbar" id="toolbar" role="toolbar" aria-label="書式">
+    <button type="button" data-act="bold" title="太字 (Ctrl+B)"><b>B</b></button>
+    <button type="button" data-act="italic" title="斜体 (Ctrl+I)"><i>I</i></button>
+    <button type="button" data-act="strike" title="取り消し線"><s>S</s></button>
+    <button type="button" data-act="h" data-arg="1" title="見出し1">H1</button>
+    <button type="button" data-act="h" data-arg="2" title="見出し2">H2</button>
+    <button type="button" data-act="h" data-arg="3" title="見出し3">H3</button>
+    <button type="button" data-act="ul" title="箇条書き">• 一覧</button>
+    <button type="button" data-act="ol" title="番号付き">1. 一覧</button>
+    <button type="button" data-act="task" title="チェックリスト">☑ 一覧</button>
+    <button type="button" data-act="quote" title="引用">❝ 引用</button>
+    <button type="button" data-act="code" title="インラインコード">&lt;/&gt;</button>
+    <button type="button" data-act="codeblock" title="コードブロック">{ }</button>
+    <button type="button" data-act="link" title="リンク (Ctrl+K)">リンク</button>
+    <button type="button" data-act="hr" title="区切り線">―</button>
+    <button type="button" data-act="secret" title="マスク表示 ||秘密||">秘密</button>
+    <span class="tbl-ctl"><input id="t-cols" type="number" min="1" max="12" value="3" aria-label="列数"> × <input id="t-rows" type="number" min="1" max="50" value="2" aria-label="行数">
+    <button type="button" data-act="table" id="btn-table" title="表を挿入。範囲選択中のTSV/CSV/Excel貼り付けは表に変換">表</button></span>
+  </div>
+  <div class="panes">
+    <textarea id="src" spellcheck="false" placeholder="Markdownを書く。||秘密|| でマスク表示"></textarea>
+    <article id="preview" class="md"></article>
+  </div>
+  <div class="bar">
+    <label class="chk"><input id="enc" type="checkbox"> 暗号化</label>
+    <input id="pass" type="password" autocomplete="new-password" placeholder="パスフレーズ" disabled>
+    <input id="pass2" type="password" autocomplete="new-password" placeholder="確認" disabled>
+    <button id="btn-gen" type="button">URL生成</button>
+    <button id="btn-copy-url" type="button">URLコピー</button>
+    <span id="len"></span>
+  </div>
+  <p id="edit-err" class="err"></p>
+</main>
+<script src="vendor/marked.min.js"></script>
+<script src="vendor/purify.min.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

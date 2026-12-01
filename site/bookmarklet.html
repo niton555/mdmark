@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; base-uri 'none'">
+<meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark"><title>mdmark ブックマークレット</title><link rel="stylesheet" href="style.css"></head>
+<body><header><strong>mdmark</strong><span class="spacer"></span><a class="linkbtn" href="./">戻る</a></header>
+<main id="view" class="narrow"><article class="md">
+<h2>ブックマークレット</h2>
+<p>閲覧中のページで文字列（表を含む）を選択してこれを実行すると、Markdownに変換してmdmarkの編集画面へ渡します。表はGFMテーブルになります。</p>
+<p>下のボタンをブックマークバーへドラッグするか、欄の文字列をコピーして、新規ブックマークのURLに貼り付けてください。</p>
+<p><a id="bm" class="linkbtn ac" href="#">mdmarkへ送る</a></p>
+<textarea id="code" readonly rows="6" class="ta-auto"></textarea>
+</article></main>
+<script type="module" src="bookmarklet.js"></script></body></html>
